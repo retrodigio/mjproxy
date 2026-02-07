@@ -37,6 +37,14 @@ export async function getMJClient(): Promise<Midjourney> {
     });
 
     await mj.init();
+    
+    // Force-disable Remix mode for the proxy.
+    // Remix mode triggers modal submission flows that break programmatic access.
+    // The proxy handles prompt variations directly via the content parameter.
+    if (mj.config.Remix) {
+      console.log('[mj] ⚠️  Remix mode detected on account — disabling for proxy use');
+      mj.config.Remix = false;
+    }
     console.log('[mj] Client initialized and connected ✓');
 
     client = mj;

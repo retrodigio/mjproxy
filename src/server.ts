@@ -60,6 +60,11 @@ async function start() {
   });
 }
 
+// Log unhandled rejections but don't swallow them
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled rejection:', reason);
+});
+
 // Graceful shutdown
 process.on('SIGINT', () => {
   console.log('\n[server] Shutting down...');

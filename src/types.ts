@@ -22,6 +22,7 @@ export interface Job {
   _mjFlags?: number;
   _mjHash?: string;
   _mjOptions?: any[];
+  _upscaleJobIds?: string[];
 }
 
 /**

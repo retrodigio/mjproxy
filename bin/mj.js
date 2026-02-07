@@ -231,6 +231,118 @@ program
     }
   });
 
+// ─── actions ─────────────────────────────────────────────
+program
+  .command('actions <jobId>')
+  .alias('a')
+  .description('List available actions for a job')
+  .action(async (jobId) => {
+    try {
+      const { data } = await apiFetch(`/items/images/${jobId}/actions`);
+      
+      if (!data.actions?.length) {
+        console.log(chalk.dim('\n  No actions available\n'));
+        return;
+      }
+
+      console.log(`\n  ${chalk.bold('Available Actions')} for ${chalk.cyan(jobId.slice(0, 8))}\n`);
+      data.actions.forEach((action, i) => {
+        console.log(`  ${chalk.dim((i + 1) + '.')} ${chalk.cyan(action.label)}`);
+      });
+      console.log(`\n  Run: ${chalk.dim(`mj do ${jobId.slice(0, 8)}... "Action Label"`)}\n`);
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+// ─── do (generic action) ─────────────────────────────────
+program
+  .command('do <jobId> <action>')
+  .description('Execute any action by label (e.g. "Vary (Strong)", "Zoom Out 2x")')
+  .option('-p, --prompt <prompt>', 'Custom prompt (for remix/custom zoom)')
+  .option('-w, --wait', 'Wait for completion')
+  .action(async (jobId, action, opts) => {
+    try {
+      console.log(`Executing "${chalk.cyan(action)}" on ${jobId.slice(0, 8)}...`);
+      
+      const body = { label: action };
+      if (opts.prompt) body.prompt = opts.prompt;
+      
+      const { data } = await apiFetch(`/items/images/${jobId}/action`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+
+      console.log(`${chalk.green('✓')} ${data.action}: ${data.url}`);
+      console.log(`  New job: ${chalk.cyan(data.id)}`);
+      
+      if (data.actions?.length) {
+        console.log(`\n  ${chalk.bold('Next actions:')}`);
+        data.actions.forEach(a => console.log(`    • ${a}`));
+      }
+      console.log('');
+    } catch (err) {
+      // Try to show available actions on error
+      try {
+        const errBody = JSON.parse(err.message.split(': ').slice(1).join(': '));
+        if (errBody.available) {
+          console.error(chalk.red(`✗ Action "${action}" not found`));
+          console.error(`\n  ${chalk.bold('Available:')}`);
+          errBody.available.forEach(a => console.error(`    • ${a}`));
+          console.error('');
+          process.exit(1);
+        }
+      } catch {}
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+// ─── Shortcut commands for common actions ────────────────
+const shortcuts = [
+  { cmd: 'upscale-subtle',  alias: 'us',  label: 'Upscale (Subtle)',   desc: 'Upscale with subtle enhancement' },
+  { cmd: 'upscale-creative', alias: 'uc', label: 'Upscale (Creative)', desc: 'Upscale with creative enhancement' },
+  { cmd: 'vary-subtle',     alias: 'vs',  label: 'Vary (Subtle)',      desc: 'Create subtle variation' },
+  { cmd: 'vary-strong',     alias: 'vv',  label: 'Vary (Strong)',      desc: 'Create strong variation' },
+  { cmd: 'vary-region',     alias: 'vr',  label: 'Vary (Region)',      desc: 'Vary a specific region' },
+  { cmd: 'zoom2x',          alias: 'z2',  label: 'Zoom Out 2x',       desc: 'Zoom out 2x' },
+  { cmd: 'zoom1.5x',        alias: 'z15', label: 'Zoom Out 1.5x',     desc: 'Zoom out 1.5x' },
+  { cmd: 'pan-left',        alias: 'pl',  label: '⬅️',                 desc: 'Expand image left' },
+  { cmd: 'pan-right',       alias: 'pr',  label: '➡️',                 desc: 'Expand image right' },
+  { cmd: 'pan-up',          alias: 'pu',  label: '⬆️',                 desc: 'Expand image up' },
+  { cmd: 'pan-down',        alias: 'pd',  label: '⬇️',                 desc: 'Expand image down' },
+  { cmd: 'reroll',          alias: 'rr',  label: '🔄',                 desc: 'Reroll (regenerate)' },
+];
+
+for (const sc of shortcuts) {
+  program
+    .command(`${sc.cmd} <jobId>`)
+    .alias(sc.alias)
+    .description(sc.desc)
+    .option('-p, --prompt <prompt>', 'Custom prompt (for remix mode)')
+    .action(async (jobId, opts) => {
+      try {
+        console.log(`${sc.desc} on ${jobId.slice(0, 8)}...`);
+        
+        const body = { label: sc.label };
+        if (opts.prompt) body.prompt = opts.prompt;
+        
+        const { data } = await apiFetch(`/items/images/${jobId}/action`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+
+        console.log(`${chalk.green('✓')} ${data.action || sc.desc}: ${data.url}`);
+        console.log(`  New job: ${chalk.cyan(data.id)}`);
+        console.log('');
+      } catch (err) {
+        console.error(chalk.red(`✗ ${err.message}`));
+        process.exit(1);
+      }
+    });
+}
+
 // ─── health ──────────────────────────────────────────────
 program
   .command('health')

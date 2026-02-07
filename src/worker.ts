@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { getMJClient } from './mj-client.js';
 import { store } from './store.js';
 import { fireWebhook } from './webhook.js';
@@ -71,6 +72,7 @@ async function processJob(jobId: string): Promise<void> {
     if (AUTO_UPSCALE && result.options && result.id && result.hash) {
       console.log(`[worker] Auto-upscaling all 4 images for ${jobId}...`);
       const upscaledUrls: string[] = [];
+      const upscaleJobIds: string[] = [];
 
       for (const index of [1, 2, 3, 4] as const) {
         try {
@@ -87,6 +89,20 @@ async function processJob(jobId: string): Promise<void> {
           if (upscaled?.uri) {
             upscaledUrls.push(upscaled.uri);
             console.log(`[worker]   U${index} done: ${upscaled.uri}`);
+
+            // Create a sub-job for each upscale so its actions are accessible
+            const subId = uuidv4();
+            store.create(subId, job.prompt);
+            store.update(subId, {
+              status: 'completed',
+              url: upscaled.uri,
+              _mjMessageId: upscaled.id,
+              _mjFlags: upscaled.flags,
+              _mjHash: upscaled.hash,
+              _mjOptions: upscaled.options,
+            });
+            upscaleJobIds.push(subId);
+            console.log(`[worker]   U${index} sub-job: ${subId}`);
           }
         } catch (upErr) {
           console.error(`[worker]   U${index} failed:`, upErr);
@@ -97,6 +113,7 @@ async function processJob(jobId: string): Promise<void> {
       store.update(jobId, {
         status: 'completed',
         upscaled_urls: upscaledUrls.length > 0 ? upscaledUrls : undefined,
+        _upscaleJobIds: upscaleJobIds,
       });
     } else {
       // No auto-upscale — just mark grid as complete

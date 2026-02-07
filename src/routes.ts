@@ -71,6 +71,7 @@ router.get('/items/images/:id', (req: Request, res: Response) => {
         : job.progress ? parseInt(job.progress) || 50 : 0,
       url: job.url || null,
       upscaled_urls: job.upscaled_urls || null,
+      upscale_jobs: job._upscaleJobIds || null,
       error: job.error || null,
       created_at: job.created_at,
       updated_at: job.updated_at,
@@ -210,6 +211,139 @@ router.post('/items/images/:id/variation', async (req: Request, res: Response) =
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Variation failed' });
+  }
+});
+
+/**
+ * GET /items/images/:id/actions
+ * 
+ * List available actions for a job (buttons MidJourney provides).
+ */
+router.get('/items/images/:id/actions', (req: Request, res: Response) => {
+  const job = store.get(param(req, "id"));
+  if (!job) {
+    return res.status(404).json({ error: 'Job not found' });
+  }
+
+  if (!job._mjOptions || job._mjOptions.length === 0) {
+    return res.json({ data: { actions: [], message: 'No actions available (job may still be processing)' } });
+  }
+
+  const actions = job._mjOptions.map((opt: any) => ({
+    label: opt.label,
+    custom: opt.custom,
+    type: opt.type,
+    style: opt.style,
+  }));
+
+  return res.json({ data: { id: job.id, status: job.status, actions } });
+});
+
+/**
+ * POST /items/images/:id/action
+ * 
+ * Execute any available MidJourney action by label or custom_id.
+ * This is the generic handler for ALL button actions including:
+ *   - Upscale (Subtle), Upscale (Creative)
+ *   - Vary (Subtle), Vary (Strong), Vary (Region)
+ *   - Zoom Out 2x, Zoom Out 1.5x, Custom Zoom
+ *   - ⬅️ ➡️ ⬆️ ⬇️ (pan/expand)
+ *   - 🔄 (reroll)
+ *   - U1-U4, V1-V4
+ * 
+ * Body: { label: string } OR { customId: string }
+ * Optional: { prompt: string } — required for remix/custom zoom
+ */
+router.post('/items/images/:id/action', async (req: Request, res: Response) => {
+  const job = store.get(param(req, "id"));
+  if (!job) {
+    return res.status(404).json({ error: 'Job not found' });
+  }
+
+  if (!job._mjMessageId || !job._mjOptions?.length) {
+    return res.status(400).json({ error: 'No actions available for this job' });
+  }
+
+  const { label, customId, prompt } = req.body;
+
+  if (!label && !customId) {
+    return res.status(400).json({ error: 'Provide "label" or "customId"' });
+  }
+
+  // Find the matching option
+  const option = job._mjOptions.find((opt: any) => {
+    if (customId) return opt.custom === customId;
+    // Match by label (case-insensitive, trim)
+    return opt.label?.toLowerCase().trim() === label?.toLowerCase().trim();
+  });
+
+  if (!option) {
+    const available = job._mjOptions.map((o: any) => o.label).filter(Boolean);
+    return res.status(400).json({
+      error: `Action "${label || customId}" not found`,
+      available,
+    });
+  }
+
+  try {
+    const mj = await getMJClient();
+
+    // Create a new job for the result
+    const newId = uuidv4();
+    const actionLabel = option.label || 'action';
+    store.create(newId, `[${actionLabel}] ${job.prompt}`);
+    store.update(newId, { status: 'in-progress' });
+
+    console.log(`[routes] Executing action "${actionLabel}" (${option.custom}) on job ${job.id.slice(0, 8)}`);
+
+    // For zoom actions, append the zoom parameter to the prompt
+    let actionPrompt = prompt || job.prompt || '';
+    if (option.custom.includes('Outpaint::50')) {
+      // Zoom Out 2x
+      actionPrompt = `${actionPrompt} --zoom 2`.trim();
+    } else if (option.custom.includes('Outpaint::75')) {
+      // Zoom Out 1.5x
+      actionPrompt = `${actionPrompt} --zoom 1.5`.trim();
+    }
+
+    const result = await mj.Custom({
+      msgId: job._mjMessageId!,
+      customId: option.custom,
+      flags: job._mjFlags || 0,
+      content: actionPrompt,
+      loading: (uri: string, progress: string) => {
+        store.update(newId, { progress, url: uri });
+      },
+    });
+
+    if (!result?.uri) {
+      store.update(newId, { status: 'failed', error: `${actionLabel} returned no result` });
+      return res.status(500).json({ error: `${actionLabel} returned no result` });
+    }
+
+    store.update(newId, {
+      status: 'completed',
+      url: result.uri,
+      _mjMessageId: result.id,
+      _mjFlags: result.flags,
+      _mjHash: result.hash,
+      _mjOptions: result.options,
+    });
+
+    console.log(`[routes] Action "${actionLabel}" completed: ${result.uri}`);
+
+    return res.json({
+      data: {
+        id: newId,
+        action: actionLabel,
+        url: result.uri,
+        status: 'completed',
+        // Include new available actions from this result
+        actions: result.options?.map((o: any) => o.label).filter(Boolean) || [],
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Action failed' });
   }
 });
 
