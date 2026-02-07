@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 
+// Load .env from the midjourney-proxy project directory
+import { config } from 'dotenv';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+const __dirname = dirname(fileURLToPath(import.meta.url));
+config({ path: join(__dirname, '..', '.env') });
+
 /**
  * mj — CLI for the MidJourney Proxy
  * 
@@ -342,6 +349,119 @@ for (const sc of shortcuts) {
       }
     });
 }
+
+// ─── assign ──────────────────────────────────────────────
+program
+  .command('assign <jobId> <entityId>')
+  .description('Assign a MJ image to a LetterGnome wordset or pack')
+  .option('-t, --type <type>', 'Entity type: wordset (ws) or pack (p)', 'wordset')
+  .option('-u, --upscale <index>', 'Use specific upscale (1-4) instead of main image')
+  .option('--url <url>', 'Use a specific image URL instead of job lookup')
+  .action(async (jobId, entityId, opts) => {
+    try {
+      const { assignMJImage } = await import('./lib/supabase.js');
+      
+      let imageUrl = opts.url;
+      
+      if (!imageUrl) {
+        // Look up the job to get the image URL
+        const { data } = await apiFetch(`/items/images/${jobId}`);
+        
+        if (opts.upscale) {
+          const idx = parseInt(opts.upscale) - 1;
+          if (!data.upscaled_urls?.[idx]) {
+            console.error(chalk.red(`No upscale U${opts.upscale} found for this job`));
+            process.exit(1);
+          }
+          imageUrl = data.upscaled_urls[idx];
+        } else if (data.upscaled_urls?.length) {
+          // Default to first upscale
+          imageUrl = data.upscaled_urls[0];
+        } else if (data.url) {
+          imageUrl = data.url;
+        } else {
+          console.error(chalk.red('Job has no image URL'));
+          process.exit(1);
+        }
+      }
+
+      const entityType = (opts.type === 'p' || opts.type === 'pack') ? 'pack' : 'wordset';
+      const id = parseInt(entityId);
+      
+      console.log(`Assigning image to ${entityType} #${id}...`);
+      console.log(`  Source: ${chalk.dim(truncate(imageUrl, 70))}`);
+      
+      const supabaseUrl = await assignMJImage({
+        imageUrl,
+        entityType,
+        entityId: id,
+      });
+      
+      console.log(`${chalk.green('✓')} Assigned to ${entityType} #${id}`);
+      console.log(`  URL: ${supabaseUrl}`);
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+// ─── generate-and-assign (one-shot) ─────────────────────
+program
+  .command('gen <entityType> <entityId> <prompt>')
+  .description('Generate image and assign to wordset/pack in one step')
+  .option('--upscale <index>', 'Which upscale to use (1-4, default: 1)', '1')
+  .action(async (entityType, entityId, prompt, opts) => {
+    try {
+      const { assignMJImage } = await import('./lib/supabase.js');
+      const type = (entityType === 'p' || entityType === 'pack') ? 'pack' : 'wordset';
+      const id = parseInt(entityId);
+      
+      // 1. Generate
+      console.log(`Generating image for ${type} #${id}...`);
+      const { data: job } = await apiFetch('/items/images/', {
+        method: 'POST',
+        body: JSON.stringify({ prompt }),
+      });
+      console.log(`  Job: ${chalk.cyan(job.id)}`);
+      
+      // 2. Wait for completion
+      let status = job.status;
+      while (status !== 'completed' && status !== 'failed') {
+        await new Promise(r => setTimeout(r, 5000));
+        const { data } = await apiFetch(`/items/images/${job.id}`);
+        status = data.status;
+        const progress = data.progress !== null ? ` ${data.progress}%` : '';
+        process.stdout.write(`\r  ${statusColor(status)}${progress}   `);
+        
+        if (status === 'completed') {
+          console.log('');
+          
+          // 3. Assign
+          const idx = parseInt(opts.upscale) - 1;
+          const imageUrl = data.upscaled_urls?.[idx] || data.url;
+          
+          console.log(`Assigning U${opts.upscale} to ${type} #${id}...`);
+          const supabaseUrl = await assignMJImage({ imageUrl, entityType: type, entityId: id });
+          
+          console.log(`${chalk.green('✓')} Done! ${type} #${id} → ${supabaseUrl}`);
+          
+          if (data.upscaled_urls?.length > 1) {
+            console.log(`\n  Other upscales available:`);
+            data.upscaled_urls.forEach((url, i) => {
+              const marker = i === idx ? chalk.green(' ← assigned') : '';
+              console.log(`    U${i + 1}: ${chalk.dim(truncate(url, 60))}${marker}`);
+            });
+          }
+        } else if (status === 'failed') {
+          console.log(`\n${chalk.red('✗')} Generation failed: ${data.error}`);
+          process.exit(1);
+        }
+      }
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
 
 // ─── health ──────────────────────────────────────────────
 program
