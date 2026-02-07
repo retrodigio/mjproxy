@@ -3,6 +3,17 @@ import { getMJClient } from './mj-client.js';
 import { store } from './store.js';
 import { fireWebhook } from './webhook.js';
 
+/**
+ * Extract --sref code(s) from MJ content string.
+ * MJ reveals random sref codes in the message content like: "--sref 1234567890"
+ */
+function extractSref(content?: string): string | undefined {
+  if (!content) return undefined;
+  const match = content.match(/--sref\s+([\d\s]+)/);
+  if (match) return match[1].trim();
+  return undefined;
+}
+
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT || '3', 10);
 const AUTO_UPSCALE = process.env.AUTO_UPSCALE !== 'false';
 
@@ -59,9 +70,15 @@ async function processJob(jobId: string): Promise<void> {
 
     console.log(`[worker] Imagine complete for ${jobId}, grid URL: ${result.uri}`);
 
-    // Store the grid result
+    // Store the grid result + content (contains revealed --sref codes)
+    const sref = extractSref(result.content);
+    if (sref) {
+      console.log(`[worker] Detected --sref code: ${sref}`);
+    }
     store.update(jobId, {
       url: result.uri,
+      content: result.content,
+      sref,
       _mjMessageId: result.id,
       _mjFlags: result.flags,
       _mjHash: result.hash,

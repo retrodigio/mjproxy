@@ -5,6 +5,16 @@ import { enqueueJob } from './worker.js';
 import { getMJClient } from './mj-client.js';
 import type { CreateJobResponse, GetJobResponse } from './types.js';
 
+/**
+ * Extract --sref code(s) from MJ content string.
+ */
+function extractSrefCode(content?: string): string | undefined {
+  if (!content) return undefined;
+  const match = content.match(/--sref\s+([\d\s]+)/);
+  if (match) return match[1].trim();
+  return undefined;
+}
+
 export const router = Router();
 
 /** Safely extract a single string param from Express route params */
@@ -72,6 +82,8 @@ router.get('/items/images/:id', (req: Request, res: Response) => {
       url: job.url || null,
       upscaled_urls: job.upscaled_urls || null,
       upscale_jobs: job._upscaleJobIds || null,
+      content: job.content || null,
+      sref: job.sref || null,
       error: job.error || null,
       created_at: job.created_at,
       updated_at: job.updated_at,
@@ -321,9 +333,17 @@ router.post('/items/images/:id/action', async (req: Request, res: Response) => {
       return res.status(500).json({ error: `${actionLabel} returned no result` });
     }
 
+    // Extract sref from action result content too
+    const srefCode = extractSrefCode(result.content);
+    if (srefCode) {
+      console.log(`[routes] Detected --sref code in action result: ${srefCode}`);
+    }
+
     store.update(newId, {
       status: 'completed',
       url: result.uri,
+      content: result.content,
+      sref: srefCode,
       _mjMessageId: result.id,
       _mjFlags: result.flags,
       _mjHash: result.hash,
@@ -344,6 +364,63 @@ router.post('/items/images/:id/action', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Action failed' });
+  }
+});
+
+/**
+ * GET /discord/messages
+ * 
+ * Read recent messages from the MJ Discord channel directly via Discord API.
+ * Useful for retroactively grabbing --sref codes and MJ metadata.
+ * 
+ * Query: ?limit=10&before=<message_id>
+ */
+router.get('/discord/messages', async (_req: Request, res: Response) => {
+  const token = process.env.DISCORD_SALAI_TOKEN || process.env.SALAI_TOKEN;
+  const channelId = process.env.DISCORD_CHANNEL_ID;
+
+  if (!token || !channelId) {
+    return res.status(500).json({ error: 'Discord credentials not configured' });
+  }
+
+  const limit = Math.min(parseInt(_req.query.limit as string) || 10, 50);
+  const before = _req.query.before as string || '';
+
+  try {
+    const url = `https://discord.com/api/v10/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}`;
+    const response = await fetch(url, {
+      headers: { 'Authorization': token },
+    });
+
+    if (!response.ok) {
+      const err = await response.text();
+      return res.status(response.status).json({ error: `Discord API error: ${err}` });
+    }
+
+    const messages: any[] = await response.json();
+
+    // Extract useful info from each message
+    const parsed = messages.map(msg => {
+      const sref = extractSrefCode(msg.content);
+      return {
+        id: msg.id,
+        content: msg.content?.slice(0, 500),
+        sref,
+        author: msg.author?.username,
+        timestamp: msg.timestamp,
+        attachments: msg.attachments?.map((a: any) => ({
+          url: a.url,
+          filename: a.filename,
+          width: a.width,
+          height: a.height,
+        })),
+        embeds: msg.embeds?.length || 0,
+      };
+    });
+
+    return res.json({ data: parsed });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to fetch Discord messages' });
   }
 });
 

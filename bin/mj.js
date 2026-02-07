@@ -485,4 +485,93 @@ program
     }
   });
 
+// ─── sref ──────────────────────────────────────────────
+program
+  .command('sref [jobId]')
+  .description('Show --sref code for a job, or list recent sref codes from Discord')
+  .option('--discord', 'Read directly from Discord channel messages')
+  .option('-n, --count <n>', 'Number of Discord messages to scan', '20')
+  .action(async (jobId, opts) => {
+    try {
+      if (jobId) {
+        // Get sref from a specific job
+        const data = await apiFetch(`/items/images/${jobId}`);
+        const job = data.data || data;
+        if (job.sref) {
+          console.log(`\n  Job: ${chalk.dim(jobId.slice(0, 8))}`);
+          console.log(`  SREF: ${chalk.bold.cyan(job.sref)}`);
+          if (job.content) {
+            console.log(`  Content: ${chalk.dim(job.content.slice(0, 200))}`);
+          }
+        } else {
+          console.log(`  No --sref code found for job ${jobId.slice(0, 8)}`);
+          if (job.content) {
+            console.log(`  Content: ${chalk.dim(job.content.slice(0, 300))}`);
+          } else {
+            console.log(`  ${chalk.dim('(No content captured — job may predate sref capture)')}`);
+          }
+        }
+        console.log('');
+      } else {
+        // Read from Discord channel
+        const data = await apiFetch(`/discord/messages?limit=${opts.count}`);
+        const messages = data.data || [];
+        
+        const withSref = messages.filter(m => m.sref);
+        if (withSref.length === 0) {
+          console.log(`\n  No --sref codes found in last ${opts.count} Discord messages.`);
+          console.log(`  ${chalk.dim('(Try --count 50 to scan more)')}\n`);
+          return;
+        }
+
+        console.log(`\n  ${chalk.bold('Recent --sref codes from Discord:')}\n`);
+        for (const msg of withSref) {
+          const time = new Date(msg.timestamp).toLocaleString();
+          const prompt = msg.content?.slice(0, 80) || '(no content)';
+          console.log(`  ${chalk.bold.cyan(msg.sref)} — ${chalk.dim(time)}`);
+          console.log(`    ${chalk.dim(prompt)}`);
+          if (msg.attachments?.[0]) {
+            console.log(`    ${chalk.dim(truncate(msg.attachments[0].url, 70))}`);
+          }
+          console.log('');
+        }
+      }
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+// ─── discord ──────────────────────────────────────────────
+program
+  .command('discord')
+  .description('Read recent MidJourney Discord channel messages')
+  .option('-n, --count <n>', 'Number of messages', '10')
+  .action(async (opts) => {
+    try {
+      const data = await apiFetch(`/discord/messages?limit=${opts.count}`);
+      const messages = data.data || [];
+      
+      if (messages.length === 0) {
+        console.log('  No messages found.');
+        return;
+      }
+
+      console.log(`\n  ${chalk.bold('Recent Discord messages:')}\n`);
+      for (const msg of messages) {
+        const time = new Date(msg.timestamp).toLocaleString();
+        const srefBadge = msg.sref ? chalk.cyan(` [sref:${msg.sref}]`) : '';
+        console.log(`  ${chalk.bold(msg.author)} — ${chalk.dim(time)}${srefBadge}`);
+        console.log(`    ${chalk.dim(msg.content || '(no text)')}`);
+        for (const att of (msg.attachments || [])) {
+          console.log(`    📎 ${chalk.dim(truncate(att.url, 70))}`);
+        }
+        console.log('');
+      }
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
 program.parse();

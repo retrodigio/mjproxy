@@ -17,7 +17,11 @@ export interface Job {
   created_at: string;
   updated_at: string;
 
-  // Internal MJ state (not exposed in API responses)
+  // MJ metadata (exposed in API)
+  content?: string;            // Full MJ content string (contains revealed --sref codes etc.)
+  sref?: string;               // Extracted --sref code if present
+
+  // Internal MJ state
   _mjMessageId?: string;
   _mjFlags?: number;
   _mjHash?: string;
