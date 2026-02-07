@@ -33,6 +33,10 @@ The proxy uses your Discord user token to send `/imagine` commands to MidJourney
 
 ⚠️ **Keep this token secret.** It provides full access to your Discord account.
 
+### ⚠️ Disable Remix Mode
+
+In your Discord MJ channel, type `/settings` and make sure **Remix mode is OFF**. Remix mode triggers interactive modals that break programmatic access — actions like Vary, Pan, Zoom, and Animate will hang forever if it's on.
+
 ## Setup
 
 ```bash
