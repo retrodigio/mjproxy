@@ -117,6 +117,106 @@ export async function assignToPack(packId, imageUrl) {
 /**
  * Full pipeline: download MJ image → upload to Supabase → assign to entity.
  */
+// ─── Style Catalog ───────────────────────────────────────────
+
+/**
+ * Create a new style in the catalog.
+ */
+export async function createStyle(style) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/style`, {
+    method: 'POST',
+    headers: { ...headers(), 'Prefer': 'return=representation' },
+    body: JSON.stringify(style),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Create style failed: ${err}`);
+  }
+  const [row] = await res.json();
+  return row;
+}
+
+/**
+ * List styles (optionally filter by status).
+ */
+export async function listStyles(status = null) {
+  let url = `${SUPABASE_URL}/rest/v1/style?select=*&order=name.asc`;
+  if (status) url += `&status=eq.${status}`;
+  const res = await fetch(url, { headers: headers() });
+  if (!res.ok) throw new Error(`List styles failed: ${await res.text()}`);
+  return res.json();
+}
+
+/**
+ * Get a single style by ID or slug.
+ */
+export async function getStyle(idOrSlug) {
+  const isNumeric = /^\d+$/.test(idOrSlug);
+  const filter = isNumeric ? `id=eq.${idOrSlug}` : `slug=eq.${idOrSlug}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/style?${filter}&select=*`, {
+    headers: headers(),
+  });
+  if (!res.ok) throw new Error(`Get style failed: ${await res.text()}`);
+  const rows = await res.json();
+  return rows[0] || null;
+}
+
+/**
+ * Update a style by ID.
+ */
+export async function updateStyle(id, patch) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/style?id=eq.${id}`, {
+    method: 'PATCH',
+    headers: { ...headers(), 'Prefer': 'return=representation' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Update style failed: ${await res.text()}`);
+  const [row] = await res.json();
+  return row;
+}
+
+/**
+ * Add a sample image to a style.
+ */
+export async function addStyleSample(styleId, sample) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/style_sample`, {
+    method: 'POST',
+    headers: { ...headers(), 'Prefer': 'return=representation' },
+    body: JSON.stringify({ style_id: styleId, ...sample }),
+  });
+  if (!res.ok) throw new Error(`Add sample failed: ${await res.text()}`);
+  const [row] = await res.json();
+  return row;
+}
+
+/**
+ * Get sample images for a style.
+ */
+export async function getStyleSamples(styleId) {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/style_sample?style_id=eq.${styleId}&select=*&order=created_at.desc`,
+    { headers: headers() }
+  );
+  if (!res.ok) throw new Error(`Get samples failed: ${await res.text()}`);
+  return res.json();
+}
+
+/**
+ * Assign a style to a pack.
+ */
+export async function assignStyleToPack(packId, styleId) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/pack?id=eq.${packId}`, {
+    method: 'PATCH',
+    headers: { ...headers(), 'Prefer': 'return=representation' },
+    body: JSON.stringify({ style_id: styleId }),
+  });
+  if (!res.ok) throw new Error(`Assign style to pack failed: ${await res.text()}`);
+  const [row] = await res.json();
+  return row;
+}
+
+// ─── Image Assignment ────────────────────────────────────────
+
 export async function assignMJImage({ imageUrl, entityType, entityId }) {
   // 1. Download from Discord CDN
   const { buffer, contentType } = await downloadImage(imageUrl);

@@ -542,6 +542,167 @@ program
     }
   });
 
+// ─── style ──────────────────────────────────────────────
+const styleCmd = program
+  .command('style')
+  .description('Manage the style catalog');
+
+styleCmd
+  .command('list')
+  .description('List all styles')
+  .option('-s, --status <status>', 'Filter by status (draft, active, archived)')
+  .action(async (opts) => {
+    try {
+      const { listStyles } = await import('./lib/supabase.js');
+      const styles = await listStyles(opts.status || null);
+      
+      if (styles.length === 0) {
+        console.log('\n  No styles found. Create one with: mj style create\n');
+        return;
+      }
+
+      console.log(`\n  ${chalk.bold('Style Catalog')} (${styles.length} styles)\n`);
+      for (const s of styles) {
+        const status = s.status === 'active' ? chalk.green(s.status) : chalk.dim(s.status);
+        const sref = s.mj_sref ? chalk.cyan(`sref:${s.mj_sref}`) : chalk.dim('no sref');
+        console.log(`  ${chalk.bold(`#${s.id}`)} ${s.name} [${status}] ${sref}`);
+        if (s.description) console.log(`    ${chalk.dim(s.description)}`);
+        console.log('');
+      }
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+styleCmd
+  .command('create <name>')
+  .description('Create a new style')
+  .option('--sref <code>', 'MJ --sref code')
+  .option('--desc <text>', 'Description')
+  .option('--prefix <text>', 'Prompt prefix')
+  .option('--suffix <text>', 'Prompt suffix')
+  .option('--negative <text>', 'Negative prompt (things to exclude)')
+  .option('--model <model>', 'Preferred model (midjourney, nano-banana-pro, gpt-image)', 'midjourney')
+  .option('-s, --stylize <n>', 'MJ --s value')
+  .option('-c, --chaos <n>', 'MJ --c value')
+  .action(async (name, opts) => {
+    try {
+      const { createStyle } = await import('./lib/supabase.js');
+      
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const mjParams = {};
+      if (opts.stylize) mjParams.s = parseInt(opts.stylize);
+      if (opts.chaos) mjParams.c = parseInt(opts.chaos);
+
+      const style = await createStyle({
+        name,
+        slug,
+        description: opts.desc || null,
+        mj_sref: opts.sref || null,
+        mj_params: mjParams,
+        prompt_prefix: opts.prefix || null,
+        prompt_suffix: opts.suffix || null,
+        negative: opts.negative || null,
+        preferred_model: opts.model,
+        status: 'draft',
+      });
+
+      console.log(`\n  ${chalk.green('✓')} Created style: ${chalk.bold(style.name)} (${chalk.dim(`#${style.id}`)})`);
+      console.log(`    Slug: ${style.slug}`);
+      if (style.mj_sref) console.log(`    SREF: ${chalk.cyan(style.mj_sref)}`);
+      console.log(`    Status: ${style.status}`);
+      console.log('');
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+styleCmd
+  .command('show <idOrSlug>')
+  .description('Show style details')
+  .action(async (idOrSlug) => {
+    try {
+      const { getStyle, getStyleSamples } = await import('./lib/supabase.js');
+      const style = await getStyle(idOrSlug);
+      
+      if (!style) {
+        console.error(chalk.red(`✗ Style "${idOrSlug}" not found`));
+        process.exit(1);
+      }
+
+      const status = style.status === 'active' ? chalk.green(style.status) : chalk.dim(style.status);
+      console.log(`\n  ${chalk.bold(style.name)} ${chalk.dim(`#${style.id}`)} [${status}]`);
+      console.log(`  Slug: ${style.slug}`);
+      if (style.description) console.log(`  ${chalk.dim(style.description)}`);
+      console.log('');
+      
+      if (style.mj_sref) console.log(`  MJ SREF:  ${chalk.cyan(style.mj_sref)}`);
+      if (style.mj_sv) console.log(`  MJ SV:    ${style.mj_sv}`);
+      if (Object.keys(style.mj_params || {}).length) console.log(`  MJ Params: ${JSON.stringify(style.mj_params)}`);
+      if (style.prompt_prefix) console.log(`  Prefix:   ${chalk.dim(style.prompt_prefix)}`);
+      if (style.prompt_suffix) console.log(`  Suffix:   ${chalk.dim(style.prompt_suffix)}`);
+      if (style.negative) console.log(`  Negative: ${chalk.dim(style.negative)}`);
+      console.log(`  Model:    ${style.preferred_model}`);
+      
+      if (style.reference_images?.length) {
+        console.log(`\n  Reference images:`);
+        for (const ref of style.reference_images) {
+          console.log(`    ${chalk.dim(truncate(ref.url, 60))} — ${ref.description || ''}`);
+        }
+      }
+
+      const samples = await getStyleSamples(style.id);
+      if (samples.length) {
+        console.log(`\n  Samples (${samples.length}):`);
+        for (const s of samples.slice(0, 5)) {
+          const hero = s.is_hero ? chalk.yellow(' ★') : '';
+          console.log(`    ${chalk.dim(truncate(s.image_url, 60))}${hero}`);
+          if (s.prompt_used) console.log(`      ${chalk.dim(truncate(s.prompt_used, 70))}`);
+        }
+      }
+      console.log('');
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+styleCmd
+  .command('activate <idOrSlug>')
+  .description('Set a style to active status')
+  .action(async (idOrSlug) => {
+    try {
+      const { getStyle, updateStyle } = await import('./lib/supabase.js');
+      const style = await getStyle(idOrSlug);
+      if (!style) { console.error(chalk.red(`✗ Style "${idOrSlug}" not found`)); process.exit(1); }
+      
+      await updateStyle(style.id, { status: 'active' });
+      console.log(`  ${chalk.green('✓')} Style "${style.name}" is now ${chalk.green('active')}`);
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
+styleCmd
+  .command('assign <idOrSlug> <packId>')
+  .description('Assign a style to a pack')
+  .action(async (idOrSlug, packId) => {
+    try {
+      const { getStyle, assignStyleToPack } = await import('./lib/supabase.js');
+      const style = await getStyle(idOrSlug);
+      if (!style) { console.error(chalk.red(`✗ Style "${idOrSlug}" not found`)); process.exit(1); }
+      
+      await assignStyleToPack(packId, style.id);
+      console.log(`  ${chalk.green('✓')} Pack #${packId} → style "${style.name}" (${chalk.cyan(`sref:${style.mj_sref || 'none'}`)})`);
+    } catch (err) {
+      console.error(chalk.red(`✗ ${err.message}`));
+      process.exit(1);
+    }
+  });
+
 // ─── discord ──────────────────────────────────────────────
 program
   .command('discord')
