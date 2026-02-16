@@ -1,10 +1,11 @@
 {
-  "name": "midjourney-proxy",
+  "name": "mjproxy",
   "version": "1.0.0",
-  "description": "Self-hosted MidJourney API proxy via Discord — drop-in replacement for ImagineAPI",
+  "description": "Self-hosted MidJourney API — your Discord bot, your server, your images. REST API + CLI.",
   "type": "module",
   "bin": {
-    "mj": "./bin/mj.js"
+    "mj": "./bin/mj.js",
+    "mjproxy": "./bin/mj.js"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -12,6 +13,36 @@
     "build": "tsc",
     "test": "tsx src/test.ts"
   },
+  "keywords": [
+    "midjourney",
+    "api",
+    "proxy",
+    "self-hosted",
+    "discord",
+    "image-generation",
+    "ai",
+    "cli"
+  ],
+  "author": "Chris Crabtree <crabsinspace@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/retrodigio/mjproxy.git"
+  },
+  "homepage": "https://github.com/retrodigio/mjproxy",
+  "bugs": {
+    "url": "https://github.com/retrodigio/mjproxy/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "tsconfig.json",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
     "midjourney": "^4.3.2",
     "express": "^4.21.0",

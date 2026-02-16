@@ -1,77 +1,144 @@
-# MidJourney Proxy
+# mjproxy
 
-Self-hosted MidJourney API that communicates through Discord — a drop-in replacement for ImagineAPI.
+**Self-hosted MidJourney API — your Discord bot, your server, your images.**
 
-## How It Works
+A REST API proxy + CLI that lets you programmatically control MidJourney through your Discord account. Generate images, upscale, create variations, manage styles — all from your terminal or any HTTP client.
 
+Drop-in compatible with the ImagineAPI format.
+
+## Features
+
+- 🎨 **REST API** — `POST /items/images/` to generate, `GET` to check status
+- 🖥️ **CLI** — `mj imagine "prompt"`, `mj upscale`, `mj status`, and more
+- ⚡ **Auto-upscale** — automatically upscale all 4 grid images on completion
+- 🎭 **Style management** — catalog and reuse `--sref` style references
+- 🔄 **Full MJ actions** — upscale, variations, zoom, pan, reroll, vary region
+- 📡 **Webhooks** — optional callback URL on job completion
+- 🧩 **ImagineAPI compatible** — swap in as a self-hosted replacement
+
+## Quick Start
+
+### 1. Install
+
+```bash
+npm install -g mjproxy
 ```
-Your App  →  MJ Proxy  →  Discord API  →  MidJourney Bot  →  Images
-                ↓
-         Webhook callback
-                ↓
-            Your App
+
+Or run directly:
+
+```bash
+npx mjproxy
 ```
 
-The proxy uses your Discord user token to send `/imagine` commands to MidJourney Bot in a private Discord server channel. It listens for responses via WebSocket and auto-upscales all 4 grid images.
+### 2. Get Your Discord Token
 
-## Prerequisites
+You need your Discord user token (not a bot token) and a server/channel where MidJourney bot is active.
 
-1. **MidJourney subscription** (any plan — Basic $10/mo works)
-2. **Discord server** with MidJourney Bot added
-3. **Discord credentials:**
-   - **Server ID** — Right-click server → Copy Server ID
-   - **Channel ID** — Right-click channel → Copy Channel ID
-   - **User Token (SalaiToken)** — Your Discord auth token (see below)
-
-### Getting Your Discord Token
-
-1. Open Discord in browser (discord.com)
+1. Open Discord in your browser
 2. Open DevTools (F12) → Network tab
-3. Send any message in Discord
-4. Find a request to `discord.com/api` → look at the `Authorization` header
-5. That's your token
+3. Send any message, find a request to `discord.com/api`
+4. Copy the `Authorization` header value — that's your token
 
-⚠️ **Keep this token secret.** It provides full access to your Discord account.
+To find your server and channel IDs:
+1. Enable Developer Mode in Discord settings (Advanced → Developer Mode)
+2. Right-click your MidJourney server → Copy Server ID
+3. Right-click the channel → Copy Channel ID
 
-### ⚠️ Disable Remix Mode
+### 3. Configure
 
-In your Discord MJ channel, type `/settings` and make sure **Remix mode is OFF**. Remix mode triggers interactive modals that break programmatic access — actions like Vary, Pan, Zoom, and Animate will hang forever if it's on.
+Create a `.env` file:
 
-## Setup
+```env
+# Required
+DISCORD_SALAI_TOKEN=your_discord_token
+DISCORD_SERVER_ID=your_server_id
+DISCORD_CHANNEL_ID=your_channel_id
 
-```bash
-# Clone and install
-cd midjourney-proxy
-npm install
-
-# Configure
-cp .env.example .env
-# Edit .env with your credentials
-
-# Start
-npm run dev     # Development (auto-reload)
-npm start       # Production
+# Optional
+PORT=3010
+HOST=0.0.0.0
+AUTO_UPSCALE=true
+MAX_CONCURRENT=3
+WEBHOOK_URL=
 ```
 
-## API — ImagineAPI-Compatible
-
-### Create Job
+### 4. Start the Server
 
 ```bash
-POST /items/images/
-Authorization: Bearer YOUR_API_KEY
-Content-Type: application/json
+mj start
+# or
+mjproxy start
+# or
+npm start
+```
 
-{"prompt": "a gnome in a cozy library --ar 1:1"}
+```
+╔══════════════════════════════════════════╗
+║    MidJourney Proxy — Self-hosted API    ║
+╚══════════════════════════════════════════╝
+
+🎊 ws ready!!! Connected to Discord
+[server] Listening on http://0.0.0.0:3010
+```
+
+## CLI Usage
+
+```bash
+# Generate an image
+mj imagine "a castle on a floating island, sunset --ar 16:9 --v 6.1"
+
+# Generate and wait for completion
+mj imagine "a castle on a floating island" --wait
+
+# Check job status
+mj status <jobId>
+
+# List all jobs
+mj list
+
+# Upscale a specific quadrant (1-4)
+mj upscale <jobId> 1
+
+# Create a variation
+mj variation <jobId> 2
+
+# Advanced actions
+mj actions <jobId>              # List available actions
+mj do <jobId> "Vary (Strong)"  # Execute any action
+mj vary-subtle <jobId>         # Shortcut: subtle variation
+mj vary-strong <jobId>         # Shortcut: strong variation
+mj zoom2x <jobId>              # Shortcut: zoom out 2x
+mj pan-left <jobId>            # Shortcut: expand left
+mj reroll <jobId>              # Shortcut: regenerate
+
+# Style management
+mj sref <jobId>                # Get --sref code from a job
+mj sref                        # List recent sref codes from Discord
+mj style list                  # List saved styles
+mj style create "My Style" --sref abc123 --desc "Oil painting look"
+mj style show "my-style"
+
+# Server health
+mj health
+```
+
+## REST API
+
+### Generate Image
+
+```bash
+curl -X POST http://localhost:3010/items/images/ \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "a castle on a floating island, sunset --ar 16:9"}'
 ```
 
 Response:
 ```json
 {
   "data": {
-    "id": "uuid",
-    "prompt": "a gnome in a cozy library --ar 1:1",
-    "status": "pending"
+    "id": "a4a6143a-...",
+    "prompt": "a castle on a floating island, sunset --ar 16:9",
+    "status": "in-progress"
   }
 }
 ```
@@ -79,25 +146,25 @@ Response:
 ### Check Status
 
 ```bash
-GET /items/images/:id
-Authorization: Bearer YOUR_API_KEY
+curl http://localhost:3010/items/images/<jobId>
 ```
 
 Response (completed):
 ```json
 {
   "data": {
-    "id": "uuid",
+    "id": "a4a6143a-...",
     "prompt": "...",
     "status": "completed",
-    "progress": 100,
-    "url": "https://cdn.discordapp.com/attachments/.../grid.png",
+    "url": "https://cdn.discordapp.com/.../grid.png",
     "upscaled_urls": [
-      "https://cdn.discordapp.com/attachments/.../u1.png",
-      "https://cdn.discordapp.com/attachments/.../u2.png",
-      "https://cdn.discordapp.com/attachments/.../u3.png",
-      "https://cdn.discordapp.com/attachments/.../u4.png"
-    ]
+      "https://cdn.discordapp.com/.../u1.png",
+      "https://cdn.discordapp.com/.../u2.png",
+      "https://cdn.discordapp.com/.../u3.png",
+      "https://cdn.discordapp.com/.../u4.png"
+    ],
+    "sref": null,
+    "created_at": "2026-02-16T06:33:03.949Z"
   }
 }
 ```
@@ -105,73 +172,98 @@ Response (completed):
 ### List Jobs
 
 ```bash
-GET /items/images/
+curl http://localhost:3010/items/images/
 ```
 
-### Manual Upscale
+### Upscale
 
 ```bash
-POST /items/images/:id/upscale
-{"index": 1}  # 1-4
+curl -X POST http://localhost:3010/items/images/<jobId>/upscale \
+  -H "Content-Type: application/json" \
+  -d '{"index": 1}'
 ```
 
 ### Create Variation
 
 ```bash
-POST /items/images/:id/variation
-{"index": 1}  # 1-4
+curl -X POST http://localhost:3010/items/images/<jobId>/variation \
+  -H "Content-Type: application/json" \
+  -d '{"index": 2}'
+```
+
+### Execute Action
+
+```bash
+curl -X POST http://localhost:3010/items/images/<jobId>/action \
+  -H "Content-Type: application/json" \
+  -d '{"label": "Vary (Strong)"}'
 ```
 
 ### Health Check
 
 ```bash
-GET /health
+curl http://localhost:3010/health
 ```
 
-## Webhook
+## API Authentication
 
-Set `WEBHOOK_URL` in `.env` to receive callbacks when jobs complete or fail. The payload matches ImagineAPI's format:
+Optional API key authentication:
 
-```json
-{
-  "event": "images.items.update",
-  "payload": {
-    "id": "uuid",
-    "prompt": "...",
-    "status": "completed",
-    "url": "...",
-    "upscaled_urls": ["...", "...", "...", "..."]
-  }
-}
+```env
+MJ_API_KEY=your_secret_key
 ```
 
-## Integration with LetterGnome
+Then include in requests:
+```bash
+curl -H "Authorization: Bearer your_secret_key" http://localhost:3010/items/images/
+```
 
-To swap from ImagineAPI to this proxy, change two things in the NextLetter-WebApp:
+## Webhooks
 
-1. **Base URL** in `lib/imageGeneration.ts`:
-   ```diff
-   - const response = await fetch('https://cl.imagineapi.dev/items/images/', {
-   + const response = await fetch('http://localhost:3010/items/images/', {
-   ```
+Set `WEBHOOK_URL` in your `.env` to receive callbacks when jobs complete:
 
-2. **API key** in `.env`:
-   ```
-   IMAGINE_API_KEY=your_local_proxy_key
-   ```
+```env
+WEBHOOK_URL=https://your-app.com/api/mj-webhook
+```
 
-That's it. The response format is identical.
+Payload matches the ImagineAPI webhook format for easy migration.
 
-## Config
+## Configuration
 
 | Variable | Default | Description |
-|---|---|---|
-| `DISCORD_SERVER_ID` | required | Your Discord server ID |
-| `DISCORD_CHANNEL_ID` | required | Channel with MJ Bot |
-| `DISCORD_SALAI_TOKEN` | required | Discord user token |
-| `PORT` | 3010 | Server port |
-| `IMAGINE_API_KEY` | none | API key for auth (optional) |
-| `WEBHOOK_URL` | none | Webhook callback URL |
-| `AUTO_UPSCALE` | true | Auto-upscale all 4 images |
-| `MAX_CONCURRENT` | 3 | Max parallel MJ jobs |
-| `MJ_DEBUG` | false | Verbose MJ client logging |
+|----------|---------|-------------|
+| `DISCORD_SALAI_TOKEN` | *required* | Your Discord user token |
+| `DISCORD_SERVER_ID` | *required* | Discord server with MJ bot |
+| `DISCORD_CHANNEL_ID` | *required* | Channel to use for generations |
+| `PORT` | `3010` | API server port |
+| `HOST` | `0.0.0.0` | Bind address |
+| `AUTO_UPSCALE` | `true` | Auto-upscale all 4 images |
+| `MAX_CONCURRENT` | `3` | Max simultaneous MJ jobs |
+| `MJ_API_KEY` | *none* | Optional API authentication |
+| `WEBHOOK_URL` | *none* | Webhook callback URL |
+
+## How It Works
+
+mjproxy connects to Discord as your user account and communicates with the MidJourney bot. When you send a prompt through the API, it:
+
+1. Sends `/imagine` to MJ via Discord
+2. Watches for the bot's response (the 4-image grid)
+3. Optionally auto-upscales all 4 quadrants
+4. Stores job state and image URLs
+5. Returns results via API / fires webhook
+
+All images are hosted on Discord's CDN. No additional storage needed for basic usage.
+
+## Requirements
+
+- Node.js 18+
+- An active MidJourney subscription
+- A Discord server where MidJourney bot is present
+
+## License
+
+MIT — do whatever you want with it.
+
+## Author
+
+**Chris Crabtree** ([@retrodigio](https://github.com/retrodigio))
