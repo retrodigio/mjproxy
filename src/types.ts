@@ -72,6 +72,9 @@ export interface GetJobResponse {
     progress: number | null;
     url: string | null;
     upscaled_urls: string[] | null;
+    upscale_jobs: string[] | null;
+    content: string | null;
+    sref: string | null;
     error: string | null;
     created_at: string;
     updated_at: string;
